@@ -3,6 +3,53 @@ document.addEventListener("DOMContentLoaded", () => {
   const activitySelect = document.getElementById("activity");
   const signupForm = document.getElementById("signup-form");
   const messageDiv = document.getElementById("message");
+  const signupContainer = document.getElementById("signup-container");
+  const accountButton = document.getElementById("account-button");
+  const loginModal = document.getElementById("login-modal");
+  const closeLoginButton = document.getElementById("close-login");
+  const loginForm = document.getElementById("login-form");
+  const logoutButton = document.getElementById("logout-button");
+  const loginMessage = document.getElementById("login-message");
+
+  let isTeacherAuthenticated = false;
+
+  function openLoginModal() {
+    loginModal.classList.remove("hidden");
+  }
+
+  function closeLoginModal() {
+    loginModal.classList.add("hidden");
+  }
+
+  function showLoginMessage(text, type) {
+    loginMessage.textContent = text;
+    loginMessage.className = `message ${type}`;
+  }
+
+  async function updateAuthenticationState() {
+    try {
+      const response = await fetch("/auth/status");
+      const auth = await response.json();
+      isTeacherAuthenticated = auth.authenticated;
+    } catch (error) {
+      isTeacherAuthenticated = false;
+    }
+
+    signupContainer.classList.toggle("hidden", !isTeacherAuthenticated);
+    accountButton.title = isTeacherAuthenticated
+      ? "Teacher logged in"
+      : "Teacher login";
+
+    if (isTeacherAuthenticated) {
+      loginForm.classList.add("hidden");
+      logoutButton.classList.remove("hidden");
+    } else {
+      loginForm.classList.remove("hidden");
+      logoutButton.classList.add("hidden");
+    }
+
+    fetchActivities();
+  }
 
   // Function to fetch activities from API
   async function fetchActivities() {
@@ -12,6 +59,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
       // Clear loading message
       activitiesList.innerHTML = "";
+      activitySelect.innerHTML =
+        '<option value="">-- Select an activity --</option>';
 
       // Populate activities list
       Object.entries(activities).forEach(([name, details]) => {
@@ -30,7 +79,11 @@ document.addEventListener("DOMContentLoaded", () => {
                 ${details.participants
                   .map(
                     (email) =>
-                      `<li><span class="participant-email">${email}</span><button class="delete-btn" data-activity="${name}" data-email="${email}">❌</button></li>`
+                      `<li><span class="participant-email">${email}</span>${
+                        isTeacherAuthenticated
+                          ? `<button class="delete-btn" data-activity="${name}" data-email="${email}" aria-label="Unregister ${email}">❌</button>`
+                          : ""
+                      }</li>`
                   )
                   .join("")}
               </ul>
@@ -155,6 +208,42 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
 
+  accountButton.addEventListener("click", openLoginModal);
+  closeLoginButton.addEventListener("click", closeLoginModal);
+  loginModal.querySelector(".modal-backdrop").addEventListener("click", closeLoginModal);
+
+  loginForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const username = document.getElementById("username").value;
+    const password = document.getElementById("password").value;
+
+    try {
+      const response = await fetch("/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username, password }),
+      });
+      const result = await response.json();
+
+      if (response.ok) {
+        showLoginMessage(result.message, "success");
+        loginForm.reset();
+        await updateAuthenticationState();
+        setTimeout(closeLoginModal, 800);
+      } else {
+        showLoginMessage(result.detail || "Login failed", "error");
+      }
+    } catch (error) {
+      showLoginMessage("Unable to log in. Please try again.", "error");
+    }
+  });
+
+  logoutButton.addEventListener("click", async () => {
+    await fetch("/logout", { method: "POST" });
+    await updateAuthenticationState();
+    showLoginMessage("Logged out", "info");
+  });
+
   // Initialize app
-  fetchActivities();
+  updateAuthenticationState();
 });
